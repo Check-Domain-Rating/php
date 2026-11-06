@@ -1,0 +1,27 @@
+name: tests
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  phpunit:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        php: ['8.1', '8.2', '8.3', '8.4']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: shivammathur/setup-php@v2
+        with:
+          php-version: ${{ matrix.php }}
+          coverage: none
+      - run: composer update --no-interaction --no-progress
+      # The Laravel tests need Laravel 11 or later, which needs PHP 8.2.
+      - if: matrix.php != '8.1'
+        run: composer require --dev -W --no-interaction --no-progress "orchestra/testbench:^9.0 || ^10.0"
+      - if: matrix.php != '8.1'
+        run: vendor/bin/phpunit
+      - if: matrix.php == '8.1'
+        run: vendor/bin/phpunit --testsuite unit,live

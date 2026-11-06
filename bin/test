@@ -1,0 +1,31 @@
+#!/usr/bin/env sh
+# Runs the test suite in Docker on PHP 8.1 (the lowest supported) and 8.4.
+#   bin/test              unit and Laravel tests
+#   CDR_LIVE_BASE_URL=http://localhost:3007/api/v1 CDR_LIVE_API_KEY=cdr_... bin/test
+#                         also runs the live tests against that server
+set -eu
+cd "$(dirname "$0")/.."
+
+for version in ${PHP_VERSIONS:-8.1 8.4}; do
+  image="checkdomainrating-php-test:$version"
+  printf 'FROM php:%s-cli\nRUN apt-get update && apt-get install -y --no-install-recommends git unzip && rm -rf /var/lib/apt/lists/*\nCOPY --from=composer:2 /usr/bin/composer /usr/bin/composer\n' "$version" \
+    | docker build -q -t "$image" - >/dev/null
+  echo "== PHP $version"
+  docker run --rm \
+    -v "$PWD":/src:ro \
+    -e CDR_LIVE_BASE_URL="${CDR_LIVE_BASE_URL:-}" \
+    -e CDR_LIVE_API_KEY="${CDR_LIVE_API_KEY:-}" \
+    --network host \
+    "$image" sh -c '
+      set -e
+      cp -r /src /work && cd /work && rm -rf vendor composer.lock
+      composer update --no-interaction --no-progress --quiet
+      if php -r "exit(PHP_VERSION_ID >= 80200 ? 0 : 1);"; then
+        composer require --dev -W --no-interaction --no-progress --quiet "orchestra/testbench:^9.0 || ^10.0"
+        vendor/bin/phpunit
+      else
+        # Laravel 11 and later need PHP 8.2, so the Laravel tests are left out here.
+        vendor/bin/phpunit --testsuite unit,live
+      fi
+    '
+done
